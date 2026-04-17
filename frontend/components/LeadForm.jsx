@@ -1,8 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
+import ReCAPTCHA from "react-google-recaptcha";
 
-const recaptchaSiteKey = process.env.NEXT_PUBLIC_RECAPTCHA_SITE_KEY || "";
+const recaptchaSiteKey =
+  process.env.NEXT_PUBLIC_RECAPTCHA_SITE_KEY?.trim() || "";
 const recaptchaEnabled = Boolean(recaptchaSiteKey);
 
 const demoPrefill = {
@@ -29,53 +31,15 @@ const emptyForm = {
 };
 
 export default function LeadForm() {
-  const recaptchaSlotRef = useRef(null);
-  const widgetIdRef = useRef(null);
+  const recaptchaRef = useRef(null);
   const [formData, setFormData] = useState(emptyForm);
+  const [captchaValue, setCaptchaValue] = useState("");
   const [status, setStatus] = useState({
     tone: "",
     message: "",
   });
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [selectedEndpoint, setSelectedEndpoint] = useState("/api/contact");
-
-  useEffect(() => {
-    if (!recaptchaEnabled || typeof window === "undefined") {
-      return undefined;
-    }
-
-    function renderWidget() {
-      if (
-        !window.grecaptcha ||
-        !recaptchaSlotRef.current ||
-        widgetIdRef.current !== null
-      ) {
-        return;
-      }
-
-      widgetIdRef.current = window.grecaptcha.render(recaptchaSlotRef.current, {
-        sitekey: recaptchaSiteKey,
-        theme: "light",
-      });
-    }
-
-    if (window.grecaptcha) {
-      renderWidget();
-      return undefined;
-    }
-
-    const script = document.createElement("script");
-    script.src =
-      "https://www.google.com/recaptcha/api.js?render=explicit";
-    script.async = true;
-    script.defer = true;
-    script.onload = renderWidget;
-    document.head.appendChild(script);
-
-    return () => {
-      script.remove();
-    };
-  }, []);
 
   function updateField(event) {
     const { name, value } = event.target;
@@ -95,18 +59,20 @@ export default function LeadForm() {
 
   async function handleSubmit(event) {
     event.preventDefault();
+
+    if (recaptchaEnabled && !captchaValue) {
+      setStatus({
+        tone: "error",
+        message: "Please complete the visible reCAPTCHA challenge.",
+      });
+      return;
+    }
+
     setIsSubmitting(true);
     setStatus({
       tone: "submitting",
       message: "Submitting your request...",
     });
-
-    const recaptchaToken =
-      recaptchaEnabled &&
-      widgetIdRef.current !== null &&
-      typeof window.grecaptcha?.getResponse === "function"
-        ? window.grecaptcha.getResponse(widgetIdRef.current)
-        : "";
 
     try {
       const response = await fetch(selectedEndpoint, {
@@ -116,7 +82,7 @@ export default function LeadForm() {
         },
         body: JSON.stringify({
           ...formData,
-          recaptchaToken,
+          recaptchaToken: captchaValue,
         }),
       });
 
@@ -131,12 +97,9 @@ export default function LeadForm() {
       }
 
       setFormData(emptyForm);
-      if (
-        recaptchaEnabled &&
-        widgetIdRef.current !== null &&
-        typeof window.grecaptcha?.reset === "function"
-      ) {
-        window.grecaptcha.reset(widgetIdRef.current);
+      setCaptchaValue("");
+      if (recaptchaEnabled && recaptchaRef.current) {
+        recaptchaRef.current.reset();
       }
       setStatus({
         tone: "success",
@@ -240,10 +203,27 @@ export default function LeadForm() {
         </label>
       </div>
 
-      <div className="recaptcha-slot" ref={recaptchaSlotRef} />
+      <div className="recaptcha-slot">
+        {recaptchaEnabled ? (
+          <ReCAPTCHA
+            ref={recaptchaRef}
+            sitekey={recaptchaSiteKey}
+            onChange={(value) => setCaptchaValue(value || "")}
+            onExpired={() => setCaptchaValue("")}
+            onErrored={() => {
+              setCaptchaValue("");
+              setStatus({
+                tone: "error",
+                message:
+                  "The reCAPTCHA widget could not load correctly. Please refresh and try again.",
+              });
+            }}
+          />
+        ) : null}
+      </div>
       <p className="helper-text">
         {recaptchaEnabled
-          ? "Complete the reCAPTCHA challenge before submitting."
+          ? "Complete the visible reCAPTCHA challenge before submitting."
           : "No reCAPTCHA key is configured yet, so local submissions are allowed without it."}
       </p>
 
