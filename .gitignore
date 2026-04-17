@@ -1,0 +1,4 @@
+node_modules
+.next
+backend/data/submissions.json
+npm-debug.log*
